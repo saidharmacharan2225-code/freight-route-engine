@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>freight-route-engine | network control</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">FRE</span>
+      <span class="brand-name">freight-route-engine</span>
+      <span class="sep">/</span>
+      <span id="gateway" class="mono">---</span>
+      <span class="muted">gateway control</span>
+    </div>
+    <div class="topbar-meta">
+      <span class="chip" id="chip-brief" title="Dispatch brief writer">brief: ---</span>
+      <span class="chip" id="chip-weather" title="Weather source">wx: ---</span>
+      <span class="chip" id="chip-store" title="Incident ledger">ledger: ---</span>
+      <span class="chip" id="chip-stream"><span class="dot"></span><span>stream offline</span></span>
+      <span class="clock mono" id="sim-clock" title="Simulated telemetry clock">--:--Z</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="col col-left">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Inject disruption</h2>
+          <span class="muted small">one click runs triage end to end</span>
+        </div>
+        <ul class="scenario-list" id="scenarios"></ul>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Manual restriction</h2></div>
+        <form id="custom-form" class="form-grid">
+          <label>Hub<select name="hub" id="hub-select"></select></label>
+          <label>Type
+            <select name="kind">
+              <option value="FOG">FOG</option>
+              <option value="GROUND_STOP">GROUND_STOP</option>
+              <option value="HUB_CONGESTION">HUB_CONGESTION</option>
+              <option value="CUSTOMS_HOLD">CUSTOMS_HOLD</option>
+            </select>
+          </label>
+          <label>Starts in (h)<input name="start_offset_hours" type="number" min="0" max="72" step="0.5" value="0"></label>
+          <label>Duration (h)<input name="duration_hours" type="number" min="0.5" max="72" step="0.5" value="6"></label>
+          <label>Added dwell (min)<input name="added_dwell_minutes" type="number" min="0" max="1440" value="0"></label>
+          <label>Clearance delay (min)<input name="clearance_delay_minutes" type="number" min="0" max="2880" value="0"></label>
+          <label class="check"><input name="closes_hub" type="checkbox"> Closes hub</label>
+          <button type="submit" class="btn">Run triage</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Telemetry</h2>
+          <label class="toggle"><input type="checkbox" id="autopilot"> autopilot</label>
+        </div>
+        <table class="grid compact" aria-label="Hub telemetry">
+          <thead><tr><th>Hub</th><th class="num">Vis m</th><th class="num">Wind</th><th>Cond</th><th>Src</th></tr></thead>
+          <tbody id="telemetry"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="col col-main">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 id="incident-title">No active incident</h2>
+          <div class="head-actions">
+            <span class="badge" id="decision-badge" hidden></span>
+            <button class="btn btn-primary" id="accept-btn" hidden>Accept reroute</button>
+          </div>
+        </div>
+        <ol class="pipeline" id="pipeline">
+          <li data-node="assess"><span class="step">assess</span><span class="detail"></span></li>
+          <li data-node="reroute"><span class="step">solve</span><span class="detail"></span></li>
+          <li data-node="verify"><span class="step">verify</span><span class="detail"></span></li>
+          <li data-node="brief"><span class="step">brief</span><span class="detail"></span></li>
+        </ol>
+        <div class="tiles" id="tiles">
+          <div class="tile"><div class="tile-label">Cost delta</div><div class="tile-value" id="kpi-cost">--</div><div class="tile-sub" id="kpi-cost-sub">rerouted minus original</div></div>
+          <div class="tile"><div class="tile-label">SLA lateness recovered</div><div class="tile-value" id="kpi-time">--</div><div class="tile-sub" id="kpi-time-sub">summed across waybills</div></div>
+          <div class="tile"><div class="tile-label">Solver execution</div><div class="tile-value" id="kpi-solver">--</div><div class="tile-sub mono" id="kpi-solver-sub">OR-Tools CVRPTW</div></div>
+          <div class="tile"><div class="tile-label">Severity</div><div class="tile-value" id="kpi-severity">--</div><div class="tile-sub" id="kpi-severity-sub">express revenue at risk</div></div>
+        </div>
+        <div class="brief" id="brief" hidden>
+          <div class="brief-head mono" id="brief-headline"></div>
+          <p id="brief-body"></p>
+          <ul id="brief-actions" class="mono small"></ul>
+          <div class="muted small" id="brief-by"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Route comparison</h2><span class="muted small" id="compare-sub"></span></div>
+        <table class="grid" aria-label="Route comparison by unit">
+          <thead><tr><th>Unit</th><th>Equipment</th><th>Original route</th><th>Rerouted path</th><th class="num">Load kg</th><th class="num">Util</th><th class="num">Op cost USD</th></tr></thead>
+          <tbody id="compare-units"><tr><td colspan="7" class="muted">Inject a disruption to compare plans.</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Waybill impact</h2><span class="muted small" id="waybill-sub"></span></div>
+        <div class="scroll">
+          <table class="grid" aria-label="Waybill impact">
+            <thead><tr><th>AWB</th><th>Product</th><th>Original path</th><th>Rerouted path</th><th class="num">Late before</th><th class="num">Late after</th><th class="num">Penalty delta USD</th></tr></thead>
+            <tbody id="waybills"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Dispatch plan in execution</h2>
+          <div class="head-actions"><span class="muted small" id="plan-sub"></span><button class="btn" id="replan-btn">Rebuild plan</button></div>
+        </div>
+        <table class="grid" aria-label="Current dispatch plan">
+          <thead><tr><th>Unit</th><th>Equipment</th><th>Route</th><th>Departs</th><th>Last arrival</th><th class="num">Waybills</th><th class="num">Util</th></tr></thead>
+          <tbody id="plan-units"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="col col-right">
+      <div class="panel">
+        <div class="panel-head"><h2>Verification</h2></div>
+        <ul class="findings mono small" id="findings"><li class="muted">No verification run yet.</li></ul>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Incident log</h2></div>
+        <ul class="incidents" id="incidents"></ul>
+      </div>
+      <div class="panel panel-grow">
+        <div class="panel-head"><h2>Event stream</h2><span class="muted small">SSE /api/events</span></div>
+        <ol class="events mono small" id="events"></ol>
+      </div>
+    </section>
+  </main>
+  <script src="app.js" defer></script>
+</body>
+</html>
