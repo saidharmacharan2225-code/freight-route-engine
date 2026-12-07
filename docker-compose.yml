@@ -1,0 +1,65 @@
+name: freight-route-engine
+
+services:
+  api:
+    build:
+      context: .
+      target: runtime
+      secrets:
+        - build_ca
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      FRE_DATABASE_URL: postgresql://fre:fre@postgres:5432/fre
+      FRE_REDIS_URL: redis://redis:6379/0
+      FRE_CORS_ORIGINS: '["http://localhost:8080"]'
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  console:
+    build:
+      context: .
+      target: console
+    ports:
+      - "8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fre
+      POSTGRES_PASSWORD: fre
+      POSTGRES_DB: fre
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fre -d fre"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+
+secrets:
+  build_ca:
+    file: ${BUILD_CA_BUNDLE:-/dev/null}
