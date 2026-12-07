@@ -62,4 +62,4 @@ volumes:
 
 secrets:
   build_ca:
-    file: ${BUILD_CA_BUNDLE:-/dev/null}
+    file: ${BUILD_CA_BUNDLE:-./deploy/no-build-ca.pem}
